@@ -18,43 +18,50 @@
         <!-- The React app will load here -->
     </div>
 
+    <!-- 
+        --- FIX: Import Firebase before running the React component --- 
+        We use an immediate module import to ensure all Firebase utilities 
+        are globally available before the React code starts.
+    -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, onSnapshot, addDoc, Timestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
+        
+        // --- Dummy Config for Public Deployment ---
+        // Since we are outside the Gemini environment, we use dummy config.
+        // The security rules ensure only public data is written.
+        const firebaseConfig = { apiKey: "dummy_key", authDomain: "dummy.firebaseapp.com", projectId: "dummy-project", storageBucket: "dummy.appspot.com", messagingSenderId: "123", appId: "1:1234567890:web:abcde", measurementId: "G-123" };
+        
+        // Initialize Firebase services and expose them globally for the Babel script
+        window.firebaseApp = initializeApp(firebaseConfig);
+        window.db = getFirestore(window.firebaseApp);
+        window.auth = getAuth(window.firebaseApp);
+        
+        // Expose necessary Firestore utilities globally
+        window.collection = collection;
+        window.query = query;
+        window.onSnapshot = onSnapshot;
+        window.addDoc = addDoc;
+        window.Timestamp = Timestamp;
+        
+        // Define the public app ID
+        window.appId = 'public-app-id';
+
+        console.log("Firebase services initialized globally.");
+    </script>
+    
     <script type="text/babel">
-        // --- Paste the contents of WeLoveGranny.jsx here ---
+        // --- React App Code ---
         
-        import React, { useState, useEffect } from 'react';
-        import { initializeApp } from 'firebase/app';
-        import { 
-            getAuth, 
-            signInAnonymously, 
-            signInWithCustomToken, 
-            onAuthStateChanged 
-        } from 'firebase/auth';
-        import { 
-            getFirestore, 
-            collection, 
-            query, 
-            onSnapshot, 
-            addDoc, 
-            Timestamp, 
-            setLogLevel
-        } from 'firebase/firestore';
+        // NOTE: In the deployment environment, we must access Firebase globally (via window.)
+        // instead of using standard 'import' statements.
         
-        // --- Global Setup ---
-        const firebaseConfig = { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "", measurementId: "" };
-        const initialAuthToken = null; 
-        const appId = 'public-app-id'; // Use a generic public ID for hosting
-        
-        // Initialize Firebase services (use standard initialization for deployed apps)
-        let app;
-        let db;
-        let auth;
-        
-        // NOTE: In the deployment environment, we use dummy config since the app is public-only.
-        app = initializeApp(firebaseConfig);
-        db = getFirestore(app);
-        auth = getAuth(app);
-        // We still need to sign in anonymously to interact with public data
-        // We will call signInAnonymously below after definition.
+        const { useState, useEffect } = React;
+        const { collection, query, onSnapshot, addDoc, Timestamp, signInAnonymously } = window;
+        const auth = window.auth;
+        const db = window.db;
+        const appId = window.appId;
         
         // Helper to format the timestamp
         const formatTimestamp = (timestamp) => {
@@ -85,7 +92,7 @@
                 const handleAuth = async () => {
                     try {
                         // Sign in anonymously to get a user ID for Firestore
-                        const userCredential = await signInAnonymously(auth);
+                        const userCredential = await auth.signInAnonymously(auth);
                         setUserId(userCredential.user.uid);
                         setUsername(`User_${userCredential.user.uid.substring(0, 6)}`);
                         setIsAuthReady(true);
@@ -116,7 +123,12 @@
                     }));
                     
                     // Sort comments by timestamp descending (newest first)
-                    fetchedComments.sort((a, b) => b.timestamp.toMillis() - a.timestamp.toMillis());
+                    fetchedComments.sort((a, b) => {
+                        // Handle cases where timestamp might be missing or not a Firestore Timestamp
+                        const aTime = a.timestamp.toMillis ? a.timestamp.toMillis() : new Date(a.timestamp).getTime();
+                        const bTime = b.timestamp.toMillis ? b.timestamp.toMillis() : new Date(b.timestamp).getTime();
+                        return bTime - aTime;
+                    });
                     
                     setComments(fetchedComments);
                     setLoading(false);
@@ -133,8 +145,9 @@
             // 3. Submission Handler
             const handleCommentSubmit = async (e) => {
                 e.preventDefault();
+                // We are outside of the Gemini environment, so we use a non-blocking UI alert method or console log
                 if (!newComment.trim() || !userId) {
-                    alert("Please enter a comment before submitting.");
+                    console.log("Please enter a comment before submitting.");
                     return;
                 }
         
@@ -164,7 +177,7 @@
             
             if (loading) {
                 return (
-                    <div className="flex justify-center items-center h-screen bg-gray-50">
+                    <div className="flex justify-center items-center h-screen bg-pink-50">
                         <p className="text-pink-600 font-medium">Loading Granny's memories...</p>
                     </div>
                 );
@@ -251,29 +264,6 @@
         
         // Render the App component to the 'root' div
         ReactDOM.render(<App />, document.getElementById('root'));
-
-    </script>
-    <!-- Firebase Imports MUST be below the Babel script block -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-auth.js";
-        import { getFirestore, collection, query, onSnapshot, addDoc, Timestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
-        
-        // Attach services to the window object so the Babel script can access them (a common deployment trick)
-        window.firebaseApp = initializeApp(window.firebaseConfig);
-        window.firebaseDb = getFirestore(window.firebaseApp);
-        window.firebaseAuth = getAuth(window.firebaseApp);
-        
-        // Expose necessary Firestore utilities globally
-        window.collection = collection;
-        window.query = query;
-        window.onSnapshot = onSnapshot;
-        window.addDoc = addDoc;
-        window.Timestamp = Timestamp;
-        
-        // This is a dummy initialization to ensure the app loads without the Canvas environment variables
-        window.firebaseConfig = { apiKey: "dummy_key", authDomain: "dummy.firebaseapp.com", projectId: "dummy-project", storageBucket: "dummy.appspot.com", messagingSenderId: "123", appId: "1:1234567890:web:abcde", measurementId: "G-123" };
-        window.appId = 'public-app-id';
 
     </script>
 </body>
