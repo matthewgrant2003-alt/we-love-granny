@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>We ❤️ Granny Memory Book</title>
+    <!-- Load Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load React Libraries -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Load Babel to process the JSX file -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-pink-50 min-h-screen">
+
+    <div id="root">
+        <!-- The React app will load here -->
+    </div>
+
+    <script type="text/babel">
+        // --- Paste the contents of WeLoveGranny.jsx here ---
+        
+        import React, { useState, useEffect } from 'react';
+        import { initializeApp } from 'firebase/app';
+        import { 
+            getAuth, 
+            signInAnonymously, 
+            signInWithCustomToken, 
+            onAuthStateChanged 
+        } from 'firebase/auth';
+        import { 
+            getFirestore, 
+            collection, 
+            query, 
+            onSnapshot, 
+            addDoc, 
+            Timestamp, 
+            setLogLevel
+        } from 'firebase/firestore';
+        
+        // --- Global Setup ---
+        const firebaseConfig = { apiKey: "", authDomain: "", projectId: "", storageBucket: "", messagingSenderId: "", appId: "", measurementId: "" };
+        const initialAuthToken = null; 
+        const appId = 'public-app-id'; // Use a generic public ID for hosting
+        
+        // Initialize Firebase services (use standard initialization for deployed apps)
+        let app;
+        let db;
+        let auth;
+        
+        // NOTE: In the deployment environment, we use dummy config since the app is public-only.
+        app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+        // We still need to sign in anonymously to interact with public data
+        // We will call signInAnonymously below after definition.
+        
+        // Helper to format the timestamp
+        const formatTimestamp = (timestamp) => {
+            if (!timestamp) return 'Just now';
+            const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+            return date.toLocaleTimeString('en-US', {
+                hour: '2-digit', 
+                minute: '2-digit', 
+                year: 'numeric', 
+                month: 'short', 
+                day: 'numeric'
+            });
+        };
+        
+        // --- Main App Component ---
+        const App = () => {
+            const [comments, setComments] = useState([]);
+            const [newComment, setNewComment] = useState('');
+            const [loading, setLoading] = useState(true);
+            const [isAuthReady, setIsAuthReady] = useState(false);
+            const [userId, setUserId] = useState(null);
+            const [username, setUsername] = useState('');
+            const [isSubmitting, setIsSubmitting] = useState(false);
+            const [error, setError] = useState('');
+        
+            // 1. Authentication and User ID Setup
+            useEffect(() => {
+                const handleAuth = async () => {
+                    try {
+                        // Sign in anonymously to get a user ID for Firestore
+                        const userCredential = await signInAnonymously(auth);
+                        setUserId(userCredential.user.uid);
+                        setUsername(`User_${userCredential.user.uid.substring(0, 6)}`);
+                        setIsAuthReady(true);
+                    } catch (err) {
+                        console.error("Auth Error:", err);
+                        setError("Failed to sign in. Check console for details.");
+                        setLoading(false);
+                    }
+                };
+        
+                handleAuth();
+            }, []);
+        
+            // 2. Real-Time Data Fetching (Firestore)
+            useEffect(() => {
+                if (!isAuthReady) return;
+        
+                // Path for public data: /artifacts/{appId}/public/data/granny_comments
+                const commentsCollectionPath = `artifacts/${appId}/public/data/granny_comments`;
+                const q = query(collection(db, commentsCollectionPath));
+        
+                // Set up real-time listener
+                const unsubscribe = onSnapshot(q, (snapshot) => {
+                    const fetchedComments = snapshot.docs.map(doc => ({
+                        id: doc.id,
+                        ...doc.data(),
+                        timestamp: doc.data().timestamp || new Date(), 
+                    }));
+                    
+                    // Sort comments by timestamp descending (newest first)
+                    fetchedComments.sort((a, b) => b.timestamp.toMillis() - a.timestamp.toMillis());
+                    
+                    setComments(fetchedComments);
+                    setLoading(false);
+                }, (err) => {
+                    console.error("Firestore Fetch Error:", err);
+                    setError("Failed to load comments in real-time.");
+                    setLoading(false);
+                });
+        
+                // Cleanup the listener on component unmount
+                return () => unsubscribe();
+            }, [isAuthReady]); 
+        
+            // 3. Submission Handler
+            const handleCommentSubmit = async (e) => {
+                e.preventDefault();
+                if (!newComment.trim() || !userId) {
+                    alert("Please enter a comment before submitting.");
+                    return;
+                }
+        
+                setIsSubmitting(true);
+                setError('');
+        
+                const commentData = {
+                    userId: userId,
+                    username: username,
+                    comment: newComment.trim(),
+                    timestamp: Timestamp.now(),
+                };
+        
+                try {
+                    const commentsCollectionPath = `artifacts/${appId}/public/data/granny_comments`;
+                    await addDoc(collection(db, commentsCollectionPath), commentData);
+                    setNewComment(''); // Clear the input field
+                } catch (err) {
+                    console.error("Submission Error:", err);
+                    setError("Failed to submit comment. Please try again.");
+                } finally {
+                    setIsSubmitting(false);
+                }
+            };
+            
+            // --- UI Structure ---
+            
+            if (loading) {
+                return (
+                    <div className="flex justify-center items-center h-screen bg-gray-50">
+                        <p className="text-pink-600 font-medium">Loading Granny's memories...</p>
+                    </div>
+                );
+            }
+        
+            return (
+                <div className="min-h-screen bg-pink-50 flex justify-center p-4">
+                    <div className="w-full max-w-lg">
+                        
+                        {/* Header */}
+                        <header className="text-center py-6 bg-white shadow-lg rounded-xl mb-6">
+                            <h1 className="text-4xl font-extrabold text-pink-600 font-sans tracking-tight">
+                                We <span className="text-red-500">❤️</span> Granny
+                            </h1>
+                            <p className="text-gray-500 mt-2 text-lg">
+                                Share something you love or remember about her!
+                            </p>
+                        </header>
+        
+                        {/* User Info (for debugging/identification) */}
+                        <div className="text-center mb-4 text-sm text-gray-600">
+                            <span className="font-semibold">Your ID:</span> {userId}
+                        </div>
+        
+                        {/* Comment Submission Form */}
+                        <form 
+                            onSubmit={handleCommentSubmit} 
+                            className="mb-8 p-4 bg-white shadow-xl rounded-xl border border-pink-200"
+                        >
+                            <textarea
+                                className="w-full p-3 border border-gray-300 rounded-lg focus:ring-pink-500 focus:border-pink-500 transition duration-150 resize-y"
+                                rows="3"
+                                placeholder="Write your sweet memory or compliment here..."
+                                value={newComment}
+                                onChange={(e) => setNewComment(e.target.value)}
+                                disabled={isSubmitting}
+                            ></textarea>
+                            
+                            {error && <p className="text-red-500 text-sm mt-2">{error}</p>}
+        
+                            <button
+                                type="submit"
+                                disabled={isSubmitting || !newComment.trim()}
+                                className={`w-full mt-3 py-3 rounded-xl font-bold transition duration-300 transform ${
+                                    isSubmitting || !newComment.trim()
+                                        ? 'bg-gray-400 cursor-not-allowed'
+                                        : 'bg-pink-500 text-white hover:bg-pink-600 hover:scale-[1.01] shadow-lg shadow-pink-300'
+                                }`}
+                            >
+                                {isSubmitting ? 'Posting...' : 'Post Appreciation'}
+                            </button>
+                        </form>
+        
+                        {/* Comments List */}
+                        <h2 className="text-xl font-bold text-gray-700 mb-3 ml-2">Shared Memories ({comments.length})</h2>
+                        
+                        {comments.length === 0 && (
+                            <div className="text-center py-10 text-gray-500 bg-white rounded-xl shadow-inner">
+                                <p>Be the first to share a lovely memory!</p>
+                            </div>
+                        )}
+        
+                        <div className="space-y-4">
+                            {comments.map((item) => (
+                                <div 
+                                    key={item.id} 
+                                    className="p-4 bg-white border border-gray-200 rounded-xl shadow-md transition duration-150 hover:shadow-lg"
+                                >
+                                    <p className="text-gray-800 text-base mb-2 italic">"{item.comment}"</p>
+                                    <div className="flex justify-between items-center text-xs text-gray-400 mt-3 border-t pt-2">
+                                        <span className="font-semibold text-pink-500">
+                                            {item.username} 
+                                            {item.userId === userId && <span className="ml-1 text-xs text-green-500">(You)</span>}
+                                        </span>
+                                        <span>{formatTimestamp(item.timestamp)}</span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        
+        // Render the App component to the 'root' div
+        ReactDOM.render(<App />, document.getElementById('root'));
+
+    </script>
+    <!-- Firebase Imports MUST be below the Babel script block -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-auth.js";
+        import { getFirestore, collection, query, onSnapshot, addDoc, Timestamp } from "https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore.js";
+        
+        // Attach services to the window object so the Babel script can access them (a common deployment trick)
+        window.firebaseApp = initializeApp(window.firebaseConfig);
+        window.firebaseDb = getFirestore(window.firebaseApp);
+        window.firebaseAuth = getAuth(window.firebaseApp);
+        
+        // Expose necessary Firestore utilities globally
+        window.collection = collection;
+        window.query = query;
+        window.onSnapshot = onSnapshot;
+        window.addDoc = addDoc;
+        window.Timestamp = Timestamp;
+        
+        // This is a dummy initialization to ensure the app loads without the Canvas environment variables
+        window.firebaseConfig = { apiKey: "dummy_key", authDomain: "dummy.firebaseapp.com", projectId: "dummy-project", storageBucket: "dummy.appspot.com", messagingSenderId: "123", appId: "1:1234567890:web:abcde", measurementId: "G-123" };
+        window.appId = 'public-app-id';
+
+    </script>
+</body>
+</html>
